@@ -289,8 +289,16 @@ function Main() {
   }
 
   async function recargarTodos(){
-    const data=await GET("servicios","?order=fecha,hora");
-    setTodos(Array.isArray(data)?data:[]);
+    let all=[],desde=0,paso=1000;
+    while(desde<50000){
+      const r=await fetch(SB+"/rest/v1/servicios?order=fecha,hora,id",{headers:{...HD,"Range-Unit":"items","Range":desde+"-"+(desde+paso-1)}});
+      const d=await r.json();
+      if(!Array.isArray(d))break;
+      all=all.concat(d);
+      if(d.length<paso)break;
+      desde+=paso;
+    }
+    setTodos(all);
   }
 
   async function recargarListas(){
@@ -452,7 +460,7 @@ function Main() {
     if(bListaN==="con"&&!s.lista_n_precio)return false;
     if(bListaN==="cobrado"&&(!s.lista_n_precio||!s.lista_n_cobrado))return false;
     if(bListaN==="pendiente"&&(!s.lista_n_precio||s.lista_n_cobrado))return false;
-    if(bTexto){const t=bTexto.toLowerCase();return[s.cliente,s.proveedor,s.remito,s.factura,s.cotizacion,s.direccion,s.recordatorio_texto].some(v=>v&&v.toLowerCase().includes(t));}
+    if(bTexto){const t=bTexto.toLowerCase();return[s.cliente,s.proveedor,s.remito,s.factura,s.cotizacion,s.direccion,s.recordatorio_texto,s.servicios_lista,s.operador,s.nro_equipo,s.contacto_nombre].some(v=>v&&v.toLowerCase().includes(t));}
     return true;
   });
 
@@ -537,7 +545,7 @@ function Main() {
         <div style={{padding:"0 12px"}}>
           <div style={{background:"#fff",borderRadius:14,padding:"14px",marginBottom:12,boxShadow:"0 1px 6px rgba(0,0,0,0.07)"}}>
             <label style={LBL}>Buscar</label>
-            <input value={bTexto} onChange={e=>setBTexto(e.target.value)} placeholder="Cliente, remito, factura..." style={INP}/>
+            <input value={bTexto} onChange={e=>setBTexto(e.target.value)} placeholder="Cliente, equipo, operador, remito, factura..." style={INP}/>
             <label style={LBL}>Estado</label>
             <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>
               <button onClick={()=>setBEstado("todos")} style={{background:bEstado==="todos"?"#333":"#f0f0f0",color:bEstado==="todos"?"#fff":"#555",border:"none",borderRadius:20,padding:"5px 13px",fontSize:12,cursor:"pointer",fontWeight:700}}>Todos</button>

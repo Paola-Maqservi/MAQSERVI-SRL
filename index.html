@@ -21,25 +21,39 @@
 <div id="app"></div>
 <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
 <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
 <script type="text/babel" data-presets="react" data-type="module">
 
 const SB = "https://rlacqaxsedwunmlqqzoo.supabase.co";
 const KEY = "sb_publishable_BJcqG7mEY4yKvLkzRRAsTA_zasGKqKL";
-const HD = {"Content-Type":"application/json","apikey":KEY,"Authorization":"Bearer "+KEY};
-const PASS = "Ayira2413";
 
-// Recuerda el ingreso en este dispositivo. Si cambia la contraseña, se vuelve a pedir.
-const ACCESO_K="maqservi_grilla_acceso";
-const ACCESO_V=(()=>{let h=5381;for(const c of PASS)h=((h*33)^c.charCodeAt(0))>>>0;return "v1-"+h.toString(36);})();
-function accesoGuardado(){try{return localStorage.getItem(ACCESO_K)===ACCESO_V;}catch(e){return false;}}
-function guardarAcceso(si){try{if(si)localStorage.setItem(ACCESO_K,ACCESO_V);else localStorage.removeItem(ACCESO_K);}catch(e){}}
+// Ingreso con el mismo usuario del CRM. La sesión queda en el dispositivo si "Recordarme" está tildado.
+const RECORDAR_K="maqservi_grilla_recordar";
+let recordarSesion=true;
+try{recordarSesion=localStorage.getItem(RECORDAR_K)!=="no";localStorage.removeItem("maqservi_grilla_acceso");}catch(e){}
+const almacen={
+  getItem:k=>{try{return localStorage.getItem(k)||sessionStorage.getItem(k);}catch(e){return null;}},
+  setItem:(k,v)=>{try{(recordarSesion?localStorage:sessionStorage).setItem(k,v);(recordarSesion?sessionStorage:localStorage).removeItem(k);}catch(e){}},
+  removeItem:k=>{try{localStorage.removeItem(k);sessionStorage.removeItem(k);}catch(e){}},
+};
+const sb=window.supabase.createClient(SB,KEY,{auth:{storage:almacen,storageKey:"maqservi-grilla-sesion",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 
-async function GET(t,q){const r=await fetch(SB+"/rest/v1/"+t+(q||""),{headers:HD});return r.json();}
-async function POST(t,b){const r=await fetch(SB+"/rest/v1/"+t,{method:"POST",headers:{...HD,"Prefer":"return=representation"},body:JSON.stringify(b)});return r.json();}
-async function PATCH(t,id,b){await fetch(SB+"/rest/v1/"+t+"?id=eq."+id,{method:"PATCH",headers:HD,body:JSON.stringify(b)});}
-async function PATCHMANY(ids,b){await fetch(SB+"/rest/v1/servicios?id=in.("+ids.join(",")+")",{method:"PATCH",headers:HD,body:JSON.stringify(b)});}
-async function DEL(t,id){await fetch(SB+"/rest/v1/"+t+"?id=eq."+id,{method:"DELETE",headers:HD});}
+function avisarError(m){window.dispatchEvent(new CustomEvent("grilla-error",{detail:m}));}
+async function pedir(ruta,opts){
+  const {data}=await sb.auth.getSession();
+  if(!data.session){avisarError("Tu sesión se cerró. Volvé a ingresar.");throw new Error("sin sesión");}
+  let r;
+  try{r=await fetch(SB+"/rest/v1/"+ruta,{...opts,headers:{"Content-Type":"application/json","apikey":KEY,"Authorization":"Bearer "+data.session.access_token,...((opts||{}).headers||{})}});}
+  catch(e){avisarError("Sin conexión: no se pudo completar. Revisá internet y probá de nuevo.");throw e;}
+  if(!r.ok){avisarError("No se pudo completar (error "+r.status+"). Probá de nuevo.");throw new Error("HTTP "+r.status);}
+  return r;
+}
+async function GET(t,q){return (await pedir(t+(q||""))).json();}
+async function POST(t,b){return (await pedir(t,{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(b)})).json();}
+async function PATCH(t,id,b){await pedir(t+"?id=eq."+id,{method:"PATCH",body:JSON.stringify(b)});}
+async function PATCHMANY(ids,b){await pedir("servicios?id=in.("+ids.join(",")+")",{method:"PATCH",body:JSON.stringify(b)});}
+async function DEL(t,id){await pedir(t+"?id=eq."+id,{method:"DELETE"});}
 
 const ESTADOS=[
   {id:"confirmado",label:"Confirmado",color:"#e74c3c",text:"#fff"},
@@ -93,29 +107,43 @@ const BTNG={background:"#fff",color:"#555",border:"1px solid #ddd",borderRadius:
 const CHIP={background:"#f0f0f0",color:"#555",border:"none",borderRadius:20,padding:"6px 12px",fontSize:12,cursor:"pointer",fontWeight:700};
 const NAVB={background:"none",border:"none",fontSize:24,cursor:"pointer",color:"#333",padding:"0 8px"};
 
-function Login({onLogin}) {
+function Login() {
+  const [mail,setMail]=React.useState("");
   const [pwd,setPwd]=React.useState("");
-  const [error,setError]=React.useState(false);
-  const [recordar,setRecordar]=React.useState(true);
-  function intentar(){
-    if(pwd===PASS){guardarAcceso(recordar);onLogin();}
-    else{setError(true);setPwd("");}
+  const [error,setError]=React.useState("");
+  const [entrando,setEntrando]=React.useState(false);
+  const [recordar,setRecordar]=React.useState(recordarSesion);
+  async function intentar(e){
+    e.preventDefault();
+    if(entrando)return;
+    setEntrando(true);setError("");
+    recordarSesion=recordar;
+    try{localStorage.setItem(RECORDAR_K,recordar?"si":"no");}catch(x){}
+    const {error:err}=await sb.auth.signInWithPassword({email:mail.trim().toLowerCase(),password:pwd});
+    setEntrando(false);
+    if(!err)return;
+    setPwd("");
+    setError(err.code==="invalid_credentials"||err.status===400?"Mail o contraseña incorrectos":err.status===429?"Demasiados intentos. Esperá unos minutos.":"No se pudo ingresar. Revisá la conexión y probá de nuevo.");
   }
+  const campo={width:"100%",padding:"12px 14px",fontSize:16,border:"2px solid "+(error?"#e74c3c":"#ddd"),borderRadius:10,boxSizing:"border-box",marginBottom:10,background:"#fff",color:"#222"};
   return (
     <div style={{maxWidth:360,margin:"80px auto 0",padding:"0 24px"}}>
       <div style={{background:"linear-gradient(135deg,#e74c3c,#c0392b)",borderRadius:20,padding:"32px 24px",boxShadow:"0 8px 32px rgba(231,76,60,0.3)",textAlign:"center",color:"#fff",marginBottom:24}}>
         <div style={{fontSize:28,fontWeight:700,marginBottom:4}}>MAQSERVI SRL</div>
         <div style={{fontSize:13,opacity:0.85}}>Gestión de Alquileres</div>
       </div>
-      <div style={{background:"#fff",borderRadius:16,padding:"24px",boxShadow:"0 2px 12px rgba(0,0,0,0.08)"}}>
-        <div style={{fontSize:15,fontWeight:600,color:"#222",marginBottom:16,textAlign:"center"}}>🔒 Ingresá tu contraseña</div>
-        <input type="password" value={pwd} onChange={e=>{setPwd(e.target.value);setError(false);}} onKeyDown={e=>e.key==="Enter"&&intentar()} placeholder="Contraseña..." style={{width:"100%",padding:"12px 14px",fontSize:15,border:"2px solid "+(error?"#e74c3c":"#ddd"),borderRadius:10,boxSizing:"border-box",marginBottom:8,outline:"none",background:"#fff",color:"#222"}}/>
-        {error&&<div style={{color:"#e74c3c",fontSize:13,marginBottom:8,textAlign:"center"}}>Contraseña incorrecta</div>}
+      <form onSubmit={intentar} style={{background:"#fff",borderRadius:16,padding:"24px",boxShadow:"0 2px 12px rgba(0,0,0,0.08)"}}>
+        <div style={{fontSize:15,fontWeight:600,color:"#222",marginBottom:4,textAlign:"center"}}>Ingresá con tu usuario</div>
+        <div style={{fontSize:13,color:"#666",marginBottom:16,textAlign:"center"}}>Es el mismo mail y contraseña del CRM</div>
+        <input type="email" name="email" aria-label="Mail" autoComplete="username" required value={mail} onChange={e=>{setMail(e.target.value);setError("");}} placeholder="tu.mail@maqservi.com.ar" style={campo}/>
+        <input type="password" name="password" aria-label="Contraseña" autoComplete="current-password" required value={pwd} onChange={e=>{setPwd(e.target.value);setError("");}} placeholder="Contraseña" style={campo}/>
+        {error&&<div role="alert" style={{color:"#c0392b",fontSize:13,marginBottom:8,textAlign:"center"}}>{error}</div>}
         <label style={{display:"flex",alignItems:"center",gap:10,fontSize:14,color:"#333",padding:"6px 0 12px",cursor:"pointer"}}>
           <input type="checkbox" checked={recordar} onChange={e=>setRecordar(e.target.checked)} style={{width:20,height:20}}/> Recordarme en este dispositivo
         </label>
-        <button onClick={intentar} style={{...BTNR,marginTop:4}}>Ingresar</button>
-      </div>
+        <button type="submit" disabled={entrando} style={{...BTNR,marginTop:4,opacity:entrando?0.7:1}}>{entrando?"Ingresando...":"Ingresar"}</button>
+        <a href="https://maqservi-crm.vercel.app" target="_blank" rel="noopener noreferrer" style={{display:"block",textAlign:"center",fontSize:13,color:"#555",marginTop:16}}>¿Olvidaste tu contraseña? Recuperala desde el CRM</a>
+      </form>
     </div>
   );
 }
@@ -288,7 +316,7 @@ function Hora24({value,onChange}) {
   );
 }
 
-function Main({onSalir}) {
+function Main({onSalir,usuario}) {
   const [vista,setVista]=React.useState("agenda");
   const [modo,setModo]=React.useState("dia");
   const [fecha,setFecha]=React.useState(hoy());
@@ -356,15 +384,16 @@ function Main({onSalir}) {
   async function recargar(){
     setCargando(true);
     const[d1,d2]=getRango();
-    const data=await GET("servicios","?fecha=gte."+d1+"&fecha=lte."+d2+"&order=fecha,hora");
-    setItems(Array.isArray(data)?data:[]);
-    setCargando(false);
+    try{
+      const data=await GET("servicios","?fecha=gte."+d1+"&fecha=lte."+d2+"&order=fecha,hora");
+      setItems(Array.isArray(data)?data:[]);
+    }finally{setCargando(false);}
   }
 
   async function recargarTodos(){
     let all=[],desde=0,paso=1000;
     while(desde<50000){
-      const r=await fetch(SB+"/rest/v1/servicios?order=fecha,hora,id",{headers:{...HD,"Range-Unit":"items","Range":desde+"-"+(desde+paso-1)}});
+      const r=await pedir("servicios?order=fecha,hora,id",{headers:{"Range-Unit":"items","Range":desde+"-"+(desde+paso-1)}});
       const d=await r.json();
       if(!Array.isArray(d))break;
       all=all.concat(d);
@@ -440,6 +469,7 @@ function Main({onSalir}) {
 
   async function guardar(){
     setGuardando(true);
+    try{
     const base={
       estado:fEstado,hora:fHora,cliente:fCliente,direccion:fDireccion,
       proveedor:fProveedor,nro_equipo:fNroEq,operador:fOperador,
@@ -460,7 +490,8 @@ function Main({onSalir}) {
     }
     await recargar();
     if(vista==="buscar")await recargarTodos();
-    setGuardando(false);setModal(false);setEditId(null);
+    setModal(false);setEditId(null);
+    }catch(e){}finally{setGuardando(false);}
   }
 
   async function eliminar(id){
@@ -497,10 +528,12 @@ function Main({onSalir}) {
   async function confirmarSuspension(){
     if(!susp||susp.sel.length===0)return;
     setSuspGuardando(true);
-    await PATCHMANY(susp.sel,{estado:"suspendido"});
-    await recargar();
-    if(vista==="buscar")await recargarTodos();
-    setSuspGuardando(false);setSusp(null);
+    try{
+      await PATCHMANY(susp.sel,{estado:"suspendido"});
+      await recargar();
+      if(vista==="buscar")await recargarTodos();
+      setSusp(null);
+    }catch(e){}finally{setSuspGuardando(false);}
   }
 
   async function guardarNuevoCli(){
@@ -661,7 +694,7 @@ function Main({onSalir}) {
             <input value={nuevoAbm} onChange={e=>setNuevoAbm(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addAbm()} placeholder={"Nuevo "+abmTab.slice(0,-1)+"..."} style={{...INP,marginBottom:0,flex:1}}/>
             <button onClick={addAbm} style={{background:"#e74c3c",color:"#fff",border:"none",borderRadius:12,padding:"0 18px",fontSize:14,fontWeight:700,cursor:"pointer"}}>+</button>
           </div>
-          <button onClick={onSalir} style={{...BTNG,marginTop:28}}>Salir y olvidar este dispositivo</button>
+          <button onClick={onSalir} style={{...BTNG,marginTop:28}}>{"Salir"+(usuario?" ("+usuario+")":"")}</button>
         </div>
       )}
 
@@ -896,9 +929,19 @@ function Main({onSalir}) {
 }
 
 function App() {
-  const [logueado,setLogueado]=React.useState(accesoGuardado);
-  if(!logueado) return <Login onLogin={()=>setLogueado(true)}/>;
-  return <Main onSalir={()=>{guardarAcceso(false);setLogueado(false);}}/>;
+  const [sesion,setSesion]=React.useState(undefined);
+  const [aviso,setAviso]=React.useState("");
+  React.useEffect(()=>{
+    sb.auth.getSession().then(({data})=>setSesion(data.session||null));
+    const {data}=sb.auth.onAuthStateChange((ev,s)=>setSesion(s||null));
+    let tm;
+    const f=e=>{setAviso(e.detail);clearTimeout(tm);tm=setTimeout(()=>setAviso(""),8000);};
+    window.addEventListener("grilla-error",f);
+    return()=>{data.subscription.unsubscribe();window.removeEventListener("grilla-error",f);};
+  },[]);
+  const barra=aviso&&<div role="alert" onClick={()=>setAviso("")} style={{position:"fixed",top:12,left:12,right:12,maxWidth:456,margin:"0 auto",background:"#222",color:"#fff",borderRadius:12,padding:"12px 16px",fontSize:14,zIndex:300,boxShadow:"0 6px 20px rgba(0,0,0,0.3)"}}>{aviso}</div>;
+  if(sesion===undefined)return <div style={{textAlign:"center",padding:"80px 0",color:"#777"}}>Cargando...</div>;
+  return <React.Fragment>{barra}{sesion?<Main key={sesion.user.id} usuario={sesion.user.email} onSalir={()=>sb.auth.signOut({scope:"local"})}/>:<Login/>}</React.Fragment>;
 }
 
 ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(App));

@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MAQSERVI SRL</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta name="theme-color" content="#c0392b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Maqservi Grilla" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f7; min-height: 100vh; }
@@ -21,6 +28,12 @@ const SB = "https://rlacqaxsedwunmlqqzoo.supabase.co";
 const KEY = "sb_publishable_BJcqG7mEY4yKvLkzRRAsTA_zasGKqKL";
 const HD = {"Content-Type":"application/json","apikey":KEY,"Authorization":"Bearer "+KEY};
 const PASS = "Ayira2413";
+
+// Recuerda el ingreso en este dispositivo. Si cambia la contraseña, se vuelve a pedir.
+const ACCESO_K="maqservi_grilla_acceso";
+const ACCESO_V=(()=>{let h=5381;for(const c of PASS)h=((h*33)^c.charCodeAt(0))>>>0;return "v1-"+h.toString(36);})();
+function accesoGuardado(){try{return localStorage.getItem(ACCESO_K)===ACCESO_V;}catch(e){return false;}}
+function guardarAcceso(si){try{if(si)localStorage.setItem(ACCESO_K,ACCESO_V);else localStorage.removeItem(ACCESO_K);}catch(e){}}
 
 async function GET(t,q){const r=await fetch(SB+"/rest/v1/"+t+(q||""),{headers:HD});return r.json();}
 async function POST(t,b){const r=await fetch(SB+"/rest/v1/"+t,{method:"POST",headers:{...HD,"Prefer":"return=representation"},body:JSON.stringify(b)});return r.json();}
@@ -83,8 +96,9 @@ const NAVB={background:"none",border:"none",fontSize:24,cursor:"pointer",color:"
 function Login({onLogin}) {
   const [pwd,setPwd]=React.useState("");
   const [error,setError]=React.useState(false);
+  const [recordar,setRecordar]=React.useState(true);
   function intentar(){
-    if(pwd===PASS){onLogin();}
+    if(pwd===PASS){guardarAcceso(recordar);onLogin();}
     else{setError(true);setPwd("");}
   }
   return (
@@ -97,6 +111,9 @@ function Login({onLogin}) {
         <div style={{fontSize:15,fontWeight:600,color:"#222",marginBottom:16,textAlign:"center"}}>🔒 Ingresá tu contraseña</div>
         <input type="password" value={pwd} onChange={e=>{setPwd(e.target.value);setError(false);}} onKeyDown={e=>e.key==="Enter"&&intentar()} placeholder="Contraseña..." style={{width:"100%",padding:"12px 14px",fontSize:15,border:"2px solid "+(error?"#e74c3c":"#ddd"),borderRadius:10,boxSizing:"border-box",marginBottom:8,outline:"none",background:"#fff",color:"#222"}}/>
         {error&&<div style={{color:"#e74c3c",fontSize:13,marginBottom:8,textAlign:"center"}}>Contraseña incorrecta</div>}
+        <label style={{display:"flex",alignItems:"center",gap:10,fontSize:14,color:"#333",padding:"6px 0 12px",cursor:"pointer"}}>
+          <input type="checkbox" checked={recordar} onChange={e=>setRecordar(e.target.checked)} style={{width:20,height:20}}/> Recordarme en este dispositivo
+        </label>
         <button onClick={intentar} style={{...BTNR,marginTop:4}}>Ingresar</button>
       </div>
     </div>
@@ -251,7 +268,27 @@ function Tarjeta({s, onEditar, onBorrar, onSuspender, onEnviar}) {
   );
 }
 
-function Main() {
+// Hora en formato 24 hs, igual en todos los celulares y computadoras
+function Hora24({value,onChange}) {
+  const [h,m]=(value||"").split(":");
+  const mins=Array.from({length:12},(_,i)=>pad(i*5));
+  if(m&&!mins.includes(m)){mins.push(m);mins.sort();}
+  return (
+    <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:10}}>
+      <select aria-label="Hora" value={h||""} onChange={e=>onChange(e.target.value?e.target.value+":"+(m||"00"):"")} style={{...INP,marginBottom:0,flex:1}}>
+        <option value="">Sin hora</option>
+        {Array.from({length:24},(_,i)=>pad(i)).map(x=><option key={x} value={x}>{x}</option>)}
+      </select>
+      <b>:</b>
+      <select aria-label="Minutos" value={m||"00"} disabled={!h} onChange={e=>onChange(h+":"+e.target.value)} style={{...INP,marginBottom:0,flex:1}}>
+        {mins.map(x=><option key={x} value={x}>{x}</option>)}
+      </select>
+      <span style={{fontSize:14,color:"#666"}}>hs</span>
+    </div>
+  );
+}
+
+function Main({onSalir}) {
   const [vista,setVista]=React.useState("agenda");
   const [modo,setModo]=React.useState("dia");
   const [fecha,setFecha]=React.useState(hoy());
@@ -624,6 +661,7 @@ function Main() {
             <input value={nuevoAbm} onChange={e=>setNuevoAbm(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addAbm()} placeholder={"Nuevo "+abmTab.slice(0,-1)+"..."} style={{...INP,marginBottom:0,flex:1}}/>
             <button onClick={addAbm} style={{background:"#e74c3c",color:"#fff",border:"none",borderRadius:12,padding:"0 18px",fontSize:14,fontWeight:700,cursor:"pointer"}}>+</button>
           </div>
+          <button onClick={onSalir} style={{...BTNG,marginTop:28}}>Salir y olvidar este dispositivo</button>
         </div>
       )}
 
@@ -649,7 +687,7 @@ function Main() {
             ):(
               <div>
                 <label style={LBL}>Hora de llegada</label>
-                <input type="time" value={fHora} onChange={e=>setFHora(e.target.value)} style={INP}/>
+                <Hora24 value={fHora} onChange={setFHora}/>
 
                 <label style={LBL}>Servicios asignados</label>
                 {fServicios.length>0&&(
@@ -858,9 +896,9 @@ function Main() {
 }
 
 function App() {
-  const [logueado,setLogueado]=React.useState(false);
+  const [logueado,setLogueado]=React.useState(accesoGuardado);
   if(!logueado) return <Login onLogin={()=>setLogueado(true)}/>;
-  return <Main/>;
+  return <Main onSalir={()=>{guardarAcceso(false);setLogueado(false);}}/>;
 }
 
 ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(App));

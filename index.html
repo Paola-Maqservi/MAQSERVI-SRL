@@ -306,6 +306,51 @@ function Tarjeta({s, onEditar, onBorrar, onSuspender, onEnviar}) {
   );
 }
 
+// Almanaque para ir directo a una fecha
+function Almanaque({fecha,onElegir,onCerrar}) {
+  const [mes,setMes]=React.useState(iniMes(fecha));
+  React.useEffect(()=>{
+    const f=e=>{if(e.key==="Escape")onCerrar();};
+    window.addEventListener("keydown",f);return()=>window.removeEventListener("keydown",f);
+  },[]);
+  function mover(n){const d=pD(mes);d.setMonth(d.getMonth()+n);setMes(d.getFullYear()+"-"+pad(d.getMonth()+1)+"-01");}
+  const [anio,m]=mes.split("-").map(Number);
+  const actual=+hoy().slice(0,4);
+  const anios=[];for(let a=Math.min(actual-5,anio);a<=Math.max(actual+3,anio);a++)anios.push(a);
+  const celdas=Array((pD(mes).getDay()+6)%7).fill(null);
+  for(let i=1;i<=pD(finMes(mes)).getDate();i++)celdas.push(mes.slice(0,8)+pad(i));
+  const SEL={padding:"8px 6px",fontSize:15,fontWeight:700,border:"1px solid #ddd",borderRadius:8,background:"#fff",color:"#222",textTransform:"capitalize"};
+  return (
+    <React.Fragment>
+      <div onClick={onCerrar} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.35)",zIndex:80}}/>
+      <div role="dialog" aria-label="Elegir fecha" style={{position:"absolute",top:62,left:12,right:12,background:"#fff",borderRadius:16,padding:"14px",zIndex:90,boxShadow:"0 10px 30px rgba(0,0,0,0.25)",color:"#222"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+          <button aria-label="Mes anterior" onClick={()=>mover(-1)} style={{...NAVB,minWidth:44,minHeight:44}}>‹</button>
+          <div style={{display:"flex",gap:6}}>
+            <select aria-label="Mes" value={m} onChange={e=>setMes(anio+"-"+pad(e.target.value)+"-01")} style={SEL}>
+              {Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Date(2026,i,1).toLocaleDateString("es-AR",{month:"long"})}</option>)}
+            </select>
+            <select aria-label="Año" value={anio} onChange={e=>setMes(e.target.value+"-"+pad(m)+"-01")} style={SEL}>
+              {anios.map(a=><option key={a} value={a}>{a}</option>)}
+            </select>
+          </div>
+          <button aria-label="Mes siguiente" onClick={()=>mover(1)} style={{...NAVB,minWidth:44,minHeight:44}}>›</button>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:4}}>
+          {["L","M","M","J","V","S","D"].map((x,i)=><div key={"d"+i} style={{textAlign:"center",fontSize:12,fontWeight:700,color:"#777",paddingBottom:2}}>{x}</div>)}
+          {celdas.map((d,i)=>d?(
+            <button key={d} aria-label={fmtL(d)} aria-current={d===fecha?"date":undefined} onClick={()=>onElegir(d)} style={{minHeight:42,borderRadius:10,border:d===hoy()?"2px solid #e74c3c":"1px solid #eee",background:d===fecha?"#e74c3c":"#fff",color:d===fecha?"#fff":"#222",fontSize:15,fontWeight:d===fecha||d===hoy()?700:400,cursor:"pointer"}}>{+d.slice(8)}</button>
+          ):<div key={"v"+i}/>)}
+        </div>
+        <div style={{display:"flex",gap:8,marginTop:12}}>
+          <button onClick={()=>onElegir(hoy())} style={{...BTNR,padding:"11px",fontSize:14}}>Ir a hoy</button>
+          <button onClick={onCerrar} style={{...BTNG,padding:"11px",fontSize:14}}>Cerrar</button>
+        </div>
+      </div>
+    </React.Fragment>
+  );
+}
+
 // Hora en formato 24 hs, igual en todos los celulares y computadoras
 function Hora24({value,onChange}) {
   const [h,m]=(value||"").split(":");
@@ -375,6 +420,7 @@ function Main({onSalir,usuario}) {
   const [susp,setSusp]=React.useState(null);
   const [suspGuardando,setSuspGuardando]=React.useState(false);
   const [fCorte,setFCorte]=React.useState("");
+  const [verAlmanaque,setVerAlmanaque]=React.useState(false);
   const [fDescripcion,setFDescripcion]=React.useState("");
   const [fElementos,setFElementos]=React.useState([]);
   const [selElem,setSelElem]=React.useState("");
@@ -606,7 +652,8 @@ function Main({onSalir,usuario}) {
   const textoGuardar=guardando?"Guardando...":(extrasCount>0?(editId?"Guardar y copiar a "+extrasCount+" día"+(extrasCount!==1?"s":""):"Guardar en "+(extrasCount+1)+" días"):"Guardar");
 
   return (
-    <div style={{maxWidth:480,margin:"0 auto",background:"#f5f5f7",minHeight:"100vh",paddingBottom:80}}>
+    <div style={{maxWidth:480,margin:"0 auto",background:"#f5f5f7",minHeight:"100vh",paddingBottom:80,position:"relative"}}>
+      {verAlmanaque&&<Almanaque fecha={fecha} onCerrar={()=>setVerAlmanaque(false)} onElegir={d=>{setFecha(d);setModo("dia");setVista("agenda");setVerAlmanaque(false);}}/>}
       <div style={{background:"linear-gradient(135deg,#e74c3c,#c0392b)",color:"#fff",padding:"16px 14px 12px",borderRadius:"0 0 20px 20px",marginBottom:14,boxShadow:"0 4px 20px rgba(231,76,60,0.3)"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
           <div>
@@ -615,7 +662,7 @@ function Main({onSalir,usuario}) {
           </div>
           <div style={{display:"flex",gap:5}}>
             {[["agenda","📅"],["buscar","🔍"],["abm","⚙️"]].map(([v,ic])=>(
-              <button key={v} onClick={()=>setVista(v)} style={{background:vista===v?"rgba(255,255,255,0.28)":"transparent",color:"#fff",border:"1px solid rgba(255,255,255,0.3)",borderRadius:10,padding:"6px 11px",fontSize:13,cursor:"pointer",fontWeight:vista===v?700:400}}>{ic}</button>
+              <button key={v} aria-label={{agenda:"Elegir fecha",buscar:"Buscar",abm:"Listas"}[v]} onClick={()=>{setVista(v);if(v==="agenda")setVerAlmanaque(true);}} style={{background:vista===v?"rgba(255,255,255,0.28)":"transparent",color:"#fff",border:"1px solid rgba(255,255,255,0.3)",borderRadius:10,padding:"6px 11px",fontSize:13,cursor:"pointer",fontWeight:vista===v?700:400}}>{ic}</button>
             ))}
           </div>
         </div>

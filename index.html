@@ -930,6 +930,8 @@ function Main({onSalir,usuario}) {
                   )}
                 </div>
 
+              </div>
+            )}
                 <div style={{background:"#fff",border:"1px solid #ddd",borderRadius:12,padding:"14px",marginBottom:10}}>
                   <div style={{fontSize:13,fontWeight:700,color:"#333",marginBottom:10}}>🔁 Repetir servicio en otras fechas</div>
                   <div style={{display:"flex",gap:6,marginBottom:12}}>
@@ -947,8 +949,6 @@ function Main({onSalir,usuario}) {
                   )}
                   {extrasCount>0&&<div style={{marginTop:8,fontSize:12,color:"#8e44ad",fontWeight:600}}>🔁 Se van a crear {extrasCount} copias adicionales</div>}
                 </div>
-              </div>
-            )}
             <div style={{display:"flex",gap:10,marginTop:8}}>
               <button onClick={()=>setModal(false)} style={{...BTNG,flex:1}}>Cancelar</button>
               <button onClick={guardar} disabled={guardando} style={{...BTNR,flex:2,opacity:guardando?0.7:1}}>{textoGuardar}</button>
